@@ -1,0 +1,25 @@
+{
+  "name": "Turbo",
+  "author": "Skijer",
+  "description": "Turbo: hold (or toggle) a button combo and the game logic runs several times per frame. Skip cutscenes, text crawls and walks in seconds.",
+  "version": "1.1",
+  "repository": "skijer/Shipwright",
+  "commit": "f68ee4751341f0edb8d3e63eaee2df4a54dab2d0",
+  "issue": 44,
+  "owner": "skijer",
+  "permissions": [],
+  "dependencies": [],
+  "listed": true,
+  "options": [],
+  "dependency_only": false,
+  "build": {
+    "file": "turbo.o2r",
+    "url": "https://github.com/skijer/Shipwright/releases/download/mods/turbo.o2r",
+    "hash": "8dc59a898a8f9804bb77bac62149e27f3dbd777e403e3a85c57ed9bb3e49183fd951bb5f6064520b5ac2cf0534795715b328e716a838461067062e96499ace2f",
+    "size": 12808,
+    "source_hash": "01db4f3e44644748e2363141dfe5dc312def48258a92ca791c4df56b1eba38428083c352c399944f442ec365f5354ec7f3424e007867913ab11ee62fdba39ccc",
+    "sha256": "2740b4aa24a9d9fa699e1eeeba79f9b2f2e4d6d7a61bcd17b005160246189bdb"
+  },
+  "icon": "",
+  "icon_override": false
+}

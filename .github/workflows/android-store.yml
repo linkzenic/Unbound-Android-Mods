@@ -1,0 +1,42 @@
+name: Android mod store
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-mod-store
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main' && github.actor == 'linkzenic'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: python tools/release.py --verify-only
+  sign:
+    needs: verify
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Sign reviewed Android package and catalog
+        env:
+          ANDROID_MOD_SIGNING_KEY: ${{ secrets.ANDROID_MOD_SIGNING_KEY }}
+        run: python tools/release.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-store-release
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
