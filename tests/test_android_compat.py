@@ -13,6 +13,9 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
 import pipeline as p
 
 class AndroidCompatibility(unittest.TestCase):
+    def setUp(self):
+        (p.ROOT / "work").mkdir(exist_ok=True)
+
     def test_legacy_field_preserved_but_permissions_and_versions_cannot_change(self):
         with tempfile.TemporaryDirectory(dir=p.ROOT/'work') as folder:
             package=Path(folder)/'mod.o2r'
