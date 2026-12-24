@@ -7,7 +7,7 @@ Android builds of the mods published in [Unbound's NEI-Store](https://github.com
 The **Android mod store** workflow checks the signed upstream catalog every six hours. It can also be started manually. A changed mod source, Android host SDK or trusted build tool triggers a rebuild. Already-published matching builds are skipped.
 
 1. Verify the upstream catalog using its pinned public signing key.
-2. Select the newest published versioned SDK from `linkzenic/Unbound-Ports`, verify its release checksum, archive, host library and exact source commit.
+2. Select the SDK matching the newest app release from this repository's developer downloads, verify its checksum, archive, host library and exact source commit. Older SDK attachments remain supported for compatibility.
 3. Retrieve the mod's exact published Git revision and directory. Its complete source hash must match the signed upstream catalog.
 4. Scan the sources and compile with our trusted declarative build project, NDK 26, ARM64/API 24 and 16 KiB page alignment. Submitted build scripts never execute. Source scanning, preprocessor checks, cppcheck, Semgrep, link resolution and binary/import checks must pass.
 5. In a separate job, independently verify the upstream input, original package signature, expected manifest/assets, Android binary and publishing destination. Sign with **our** existing Android key, upload immutable packages, and update the signed catalog last.
@@ -23,6 +23,17 @@ The existing [`mods` release](https://github.com/linkzenic/Unbound-Android-Mods/
 `public/android-mod-key.hex` is our Android verification key; its private counterpart exists only in the repository's `ANDROID_MOD_SIGNING_KEY` Actions secret. `public/upstream-mod-key.hex` authenticates the original catalog/packages. Upstream's private key is neither needed nor replaced. A key rotation requires an explicit trusted-key update.
 
 Only `main` in `linkzenic/Unbound-Android-Mods`, running under `linkzenic` or the scheduled Actions identity, can publish. Build jobs have read-only tokens and no signing secret. The publisher executes only committed trusted tooling, never submitted source or scripts. Its token can update this repository's existing `mods` release; the workflow does not create releases or alter release notes.
+
+## Android mod SDK
+
+Players do not need this download. Unbound installs mods through NEI Store; our automation uses the SDK when compiling their Android versions.
+
+Developers working on the Android port can download the host library matching **Unbound v0.13.14-beta.7**:
+
+- [Android ARM64 mod SDK](https://github.com/linkzenic/Unbound-Android-Mods/releases/download/mods/Unbound-v0.13.14-beta.7-Android-ModSdk.zip)
+- [SDK SHA-256 checksum](https://github.com/linkzenic/Unbound-Android-Mods/releases/download/mods/Unbound-v0.13.14-beta.7-Android-ModSdk.zip.sha256)
+
+These are permanent developer downloads, separate from the player-facing app releases. Each SDK identifies its exact app source commit. The corresponding app is available from [Unbound releases](https://github.com/linkzenic/Unbound-Ports/releases).
 
 ## Maintenance
 

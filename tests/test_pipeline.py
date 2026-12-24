@@ -149,6 +149,50 @@ class PipelineTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'members'):
             p.verify_sdk(extra, self.host)
 
+    def test_developer_sdk_without_app_release_attachment(self):
+        data = self.sdk()
+        name = 'Unbound-v1.0.0-Android-ModSdk.zip'
+        asset = {'name': name, 'digest': 'sha256:' + p.digest(data),
+                 'browser_download_url': p.STORE + name}
+        release = {'tag_name': 'v1.0.0', 'draft': False, 'assets': []}
+        def api(path):
+            return [release] if path.startswith('repos/' + p.PORT + '/') else {'assets': [asset]}
+        responses = {asset['browser_download_url']: data,
+                     asset['browser_download_url'] + '.sha256': (p.digest(data) + '  ' + name + '\n').encode()}
+        with patch.object(p, 'api', side_effect=api), patch.object(p, 'download', side_effect=responses.__getitem__):
+            host = p.resolve_host()
+        self.assertEqual(host['commit'], 'a' * 40)
+        self.assertEqual(host['url'], p.STORE + name)
+
+    def test_developer_sdk_bad_origin_or_checksum_stops_selection(self):
+        data = self.sdk()
+        name = 'Unbound-v1.0.0-Android-ModSdk.zip'
+        release = {'tag_name': 'v1.0.0', 'draft': False, 'assets': []}
+        asset = {'name': name, 'digest': 'sha256:' + p.digest(data),
+                 'browser_download_url': 'https://example.invalid/' + name}
+        def api(path):
+            return [release] if path.startswith('repos/' + p.PORT + '/') else {'assets': [asset]}
+        with patch.object(p, 'api', side_effect=api), patch.object(p, 'download', return_value=b'wrong checksum'):
+            with self.assertRaisesRegex(ValueError, 'origin'):
+                p.resolve_host()
+            asset['browser_download_url'] = p.STORE + name
+            with self.assertRaisesRegex(ValueError, 'checksum'):
+                p.resolve_host()
+
+    def test_legacy_app_sdk_still_resolves(self):
+        data = self.sdk()
+        name = 'Unbound-Android-ModSdk.zip'
+        asset = {'name': name, 'digest': 'sha256:' + p.digest(data),
+                 'browser_download_url': 'https://github.com/' + p.PORT + '/releases/download/v1.0.0/' + name}
+        release = {'tag_name': 'v1.0.0', 'draft': False, 'assets': [asset]}
+        def api(path):
+            return [release] if path.startswith('repos/' + p.PORT + '/') else {'assets': []}
+        responses = {asset['browser_download_url']: data,
+                     'https://github.com/' + p.PORT + '/releases/download/v1.0.0/SHA256SUMS.txt':
+                     (p.digest(data) + '  ' + name + '\n').encode()}
+        with patch.object(p, 'api', side_effect=api), patch.object(p, 'download', side_effect=responses.__getitem__):
+            self.assertEqual(p.resolve_host()['commit'], 'a' * 40)
+
     def test_candidate_manifest_asset_and_platform_validation(self):
         original = {'manifest.json': json.dumps({'name': 'Demo', 'binaries': {'linux_x64': 'bin/linux_x64/mod.so'}}).encode(), 'asset': b'data'}
         with tempfile.TemporaryDirectory() as folder:

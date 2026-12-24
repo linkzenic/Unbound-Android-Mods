@@ -117,18 +117,29 @@ def verify_sdk(data, host, output=None):
 
 def resolve_host():
     releases = api(f'repos/{PORT}/releases?per_page=30')
+    developer_assets = api(f'repos/{REPO}/releases/tags/mods')['assets']
     for release in releases:
         if release['draft'] or not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z]+\.[0-9]+)?', release['tag_name']):
             continue
-        assets = [a for a in release['assets'] if a['name'].endswith('-Android-ModSdk.zip')]
+        developer_name = f'Unbound-{release["tag_name"]}-Android-ModSdk.zip'
+        assets = [a for a in developer_assets if a['name'] == developer_name]
+        developer_host = bool(assets)
+        if not assets:
+            # Older app releases attached their SDK alongside the installers.
+            assets = [a for a in release['assets'] if a['name'].endswith('-Android-ModSdk.zip')]
         if not assets:
             continue
         require(len(assets) == 1, 'Ambiguous Android SDK assets')
         asset = assets[0]
         require(str(asset.get('digest', '')).startswith('sha256:'), 'SDK asset has no GitHub digest')
         host = {'release': release['tag_name'], 'url': asset['browser_download_url'], 'sha256': asset['digest'][7:]}
-        checks = download(f'https://github.com/{PORT}/releases/download/{release["tag_name"]}/SHA256SUMS.txt').decode()
-        require(f'{host["sha256"]}  {asset["name"]}' in checks.splitlines(), 'SDK missing from release checksums')
+        if developer_host:
+            require(host['url'] == STORE + developer_name, 'Unexpected developer SDK origin')
+            checks = download(host['url'] + '.sha256').decode().split()
+            require(checks == [host['sha256'], developer_name], 'Developer SDK checksum mismatch')
+        else:
+            checks = download(f'https://github.com/{PORT}/releases/download/{release["tag_name"]}/SHA256SUMS.txt').decode()
+            require(f'{host["sha256"]}  {asset["name"]}' in checks.splitlines(), 'SDK missing from release checksums')
         host['commit'] = verify_sdk(download(host['url']), host)
         return host
     raise ValueError('No versioned Android SDK available from Unbound-Ports')
