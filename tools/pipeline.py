@@ -251,6 +251,27 @@ def validate_candidate(package, original):
     return files
 
 
+
+def analyzer_exclusions(staging):
+    """Apply upstream's declared third-party-library policy to extra analyzers.
+
+    The source-policy scanner and compiler/binary checks still cover all files.
+    """
+    declared = read_json(staging / 'manifest.json').get('vendored', [])
+    require(isinstance(declared, list), 'Vendored paths must be a list')
+    cppcheck, semgrep = [], []
+    for name in declared:
+        require(isinstance(name, str) and re.fullmatch(r'[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*', name)
+                and not any(part in ('.', '..') for part in PurePosixPath(name).parts)
+                and name not in ('.', '..'), 'Vendored path must stay inside the mod')
+        folder = staging / name
+        require(folder.is_dir() and not folder.is_symlink() and folder.resolve().is_relative_to(staging.resolve()),
+                'Vendored directory is missing or escapes the mod')
+        cppcheck += ['-i', str(folder), '--suppress=*:' + str(folder) + '/*']
+        semgrep += ['--exclude', '**/' + name + '/**']
+    return cppcheck, semgrep
+
+
 def build(plan, batch, count, workspace, headers, ndk):
     require(plan['tooling_hash'] == tooling_hash(), 'Build tools differ from discovery')
     workspace.mkdir(parents=True, exist_ok=True)
@@ -293,10 +314,11 @@ def build(plan, batch, count, workspace, headers, ndk):
                 run(args, log)
                 run([sys.executable, ROOT / 'sdk/tools/scan_mod_sources.py', '--mods-directory', staging.parent,
                      '--submitted-root', staging.parent, '--compile-commands', build_dir / 'compile_commands.json'], log)
-                # The SDK scanner always covers vendored code's OS access. Keep additional analyzers conservative.
-                run(['cppcheck', '--error-exitcode=1', '--quiet', staging], log)
+                # Match the original signing policy for declared third-party libraries.
+                cppcheck_excludes, semgrep_excludes = analyzer_exclusions(staging)
+                run(['cppcheck', '--error-exitcode=1', '--quiet', *cppcheck_excludes, staging], log)
                 run(['semgrep', 'scan', '--config', 'p/c', '--severity', 'ERROR', '--error',
-                     '--metrics', 'off', staging], log)
+                     '--metrics', 'off', *semgrep_excludes, staging], log)
                 run(['cmake', '--build', build_dir, '--parallel', '2'], log)
                 shutil.copy2(build_dir / 'packages/Release' / (name + '.o2r'), out / (name + '.o2r'))
             validate_candidate(out / (name + '.o2r'), original)

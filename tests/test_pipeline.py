@@ -68,6 +68,20 @@ class PipelineTests(unittest.TestCase):
                 self.plan()
         self.upstream['mods'] = original
 
+    def test_declared_vendor_analyzer_exclusions_stay_inside_mod(self):
+        with tempfile.TemporaryDirectory() as directory:
+            staging = Path(directory) / 'demo'
+            (staging / 'third_party').mkdir(parents=True)
+            manifest = staging / 'manifest.json'
+            manifest.write_text('{"vendored":["third_party"]}')
+            cppcheck, semgrep = p.analyzer_exclusions(staging)
+            self.assertIn(str(staging / 'third_party'), cppcheck)
+            self.assertIn('**/third_party/**', semgrep)
+            for unsafe in ('.', '..', '../outside', '/tmp/outside', 'third_party/../../outside'):
+                manifest.write_text(json.dumps({'vendored': [unsafe]}))
+                with self.assertRaises(ValueError):
+                    p.analyzer_exclusions(staging)
+
     def test_unlisted_mods_not_built(self):
         self.entry['listed'] = False
         self.assertEqual(self.plan()['jobs'], [])
