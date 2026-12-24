@@ -1,15 +1,27 @@
 name: Android mod store
 on:
+  schedule:
+    - cron: '17 */6 * * *'
   workflow_dispatch:
+    inputs:
+      rebuild_all:
+        description: Rebuild unchanged mods against the current Android SDK
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
   group: android-mod-store
   cancel-in-progress: false
 jobs:
-  verify:
-    if: github.ref == 'refs/heads/main' && github.actor == 'linkzenic'
+  discover:
+    if: github.repository == 'linkzenic/Unbound-Android-Mods' && github.ref == 'refs/heads/main' && (github.actor == 'linkzenic' || github.actor == 'github-actions[bot]')
     runs-on: ubuntu-22.04
+    outputs:
+      matrix: ${{ steps.discover.outputs.matrix }}
+      count: ${{ steps.discover.outputs.count }}
+      has_work: ${{ steps.discover.outputs.has_work }}
+      host_commit: ${{ steps.discover.outputs.host_commit }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -18,25 +30,109 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt
-      - run: python tools/release.py --verify-only
-  sign:
-    needs: verify
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: python -m pip install -r requirements.txt
-      - name: Sign reviewed Android package and catalog
+      - run: python -m unittest discover -s tests -v
+      - name: Detect changes in the authenticated upstream catalog
+        id: discover
         env:
-          ANDROID_MOD_SIGNING_KEY: ${{ secrets.ANDROID_MOD_SIGNING_KEY }}
-        run: python tools/release.py
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.rebuild_all }}
+        run: |
+          args=()
+          if [ "$FORCE" = true ]; then args+=(--force); fi
+          python tools/pipeline.py discover --output work/discovery "${args[@]}"
       - uses: actions/upload-artifact@v4
         with:
-          name: android-store-release
-          path: dist/
+          name: android-discovery
+          path: work/discovery/
+          retention-days: 7
           if-no-files-found: error
+  build:
+    needs: discover
+    if: needs.discover.outputs.has_work == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix: ${{ fromJSON(needs.discover.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linkzenic/Unbound-Ports
+          ref: ${{ needs.discover.outputs.host_commit }}
+          path: external/host
+          submodules: true
+          persist-credentials: false
+          filter: blob:none
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-discovery
+          path: work/discovery
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Android compiler and analyzers
+        run: |
+          python -m pip install -r requirements.txt semgrep==1.146.0
+          sudo apt-get update -qq
+          sudo apt-get install -y ninja-build cppcheck
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;26.0.10792818" > /dev/null
+      - name: Compile and validate published sources without signing credentials
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BATCH: ${{ matrix.batch }}
+          COUNT: ${{ needs.discover.outputs.count }}
+        run: |
+          python tools/pipeline.py build --plan work/discovery/plan.json \
+            --batch "$BATCH" --count "$COUNT" --workspace "$(pwd)/work/batch" \
+            --headers "$(pwd)/external/host" --ndk "$ANDROID_HOME/ndk/26.0.10792818"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-build-${{ matrix.batch }}
+          path: |
+            work/batch/out/
+            work/batch/runtime.log
+          retention-days: 14
+          if-no-files-found: error
+  publish:
+    needs: [discover, build]
+    if: always() && needs.discover.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped')
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-discovery
+          path: work/discovery
+      - uses: actions/download-artifact@v4
+        if: needs.discover.outputs.has_work == 'true'
+        with:
+          pattern: android-build-*
+          path: work/candidates
+          merge-multiple: true
+      - name: Independently validate, sign and atomically update the catalog
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANDROID_MOD_SIGNING_KEY: ${{ secrets.ANDROID_MOD_SIGNING_KEY }}
+        run: |
+          python tools/pipeline.py publish --plan work/discovery/plan.json \
+            --upstream work/discovery/upstream.json --candidates work/candidates/out --output work/published
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-publish-report
+          path: work/published/report.json
           retention-days: 30
+          if-no-files-found: warn

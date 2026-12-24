@@ -3,3 +3,6 @@ __pycache__/
 *.partial
 *.key
 .env
+
+work/
+rules.json

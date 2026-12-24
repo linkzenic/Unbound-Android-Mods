@@ -1,23 +1,35 @@
 # Unbound Android Mods
 
-Android packages for Unbound's existing NEI-Store interface, published by Linkzenic. The upstream catalog remains available; Unbound selects these Android builds for matching mod IDs.
+Android builds of the mods published in [Unbound's NEI-Store](https://github.com/skijer/Shipwright), maintained by Linkzenic. Mod authors retain their authorship. They do not need Android Studio, an Android SDK, repository variables, signing keys or an Android-specific release process.
 
-## First mod: Turbo 1.1
+## Automatic updates
 
-Turbo is by **Skijer**, from [skijer/Shipwright](https://github.com/skijer/Shipwright/tree/f68ee4751341f0edb8d3e63eaee2df4a54dab2d0/mod-sdk/mods/turbo). Its C source and manifest are unchanged. `turbo-source.json` records the upstream revision and source hash verified against the original signed NEI-Store catalog.
+The **Android mod store** workflow checks the signed upstream catalog every six hours. It can also be started manually. A changed mod source, Android host SDK or trusted build tool triggers a rebuild. Already-published matching builds are skipped.
 
-The Android build was tested on an Odin 3 Portal with Unbound: L1 produced 8 gameplay updates per frame. Input, pause, menu registration, staging, restart and removal checks passed. This is not a claim that all other mods are Android compatible.
+1. Verify the upstream catalog using its pinned public signing key.
+2. Select the newest published versioned SDK from `linkzenic/Unbound-Ports`, verify its release checksum, archive, host library and exact source commit.
+3. Retrieve the mod's exact published Git revision and directory. Its complete source hash must match the signed upstream catalog.
+4. Scan the sources and compile with our trusted declarative build project, NDK 26, ARM64/API 24 and 16 KiB page alignment. Submitted build scripts never execute. Source scanning, preprocessor checks, cppcheck, Semgrep, link resolution and binary/import checks must pass.
+5. In a separate job, independently verify the upstream input, original package signature, expected manifest/assets, Android binary and publishing destination. Sign with **our** existing Android key, upload immutable packages, and update the signed catalog last.
 
-## Distribution
+The upstream maintainer does not download an SDK or change settings for this process. A mod requiring porting appears in our workflow report; its failed candidate is never published. Other successful mods can be published. An existing working Android version is retained until its replacement passes. Delisted/removed upstream mods are hidden, and mods missing required Android companions are hidden until those companions are available.
 
-The `mods` release provides the signed `catalog.json` and `turbo.o2r`. Existing texture packs and bundled game compatibility packs are independent of this store. No ROMs or game assets are distributed here.
+Compilation and static/binary checks are automated. They do not prove gameplay correctness. Android-specific compatibility fixes and gameplay testing remain our responsibility.
 
-`public/android-mod-key.hex` is the public verification key. The private key is held separately as the repository's `ANDROID_MOD_SIGNING_KEY` Actions secret. The upstream publisher's key is neither used nor replaced.
+## Downloads and trust
 
-## Release process
+The existing [`mods` release](https://github.com/linkzenic/Unbound-Android-Mods/releases/tag/mods) holds the signed `catalog.json` and packages used by our Android port. Package filenames include their build fingerprint and workflow run, so interrupted uploads cannot overwrite a working download. The catalog is uploaded only after every newly referenced package has been uploaded and verified. Historical package assets are retained so clients holding an older catalog keep working.
 
-The Android mod store workflow is manually dispatched by `linkzenic` on `main`. It verifies the pinned source, reviewed Android candidate hash, ABI, 16 KiB segment alignment and native imports before signing. It emits an `android-store-release` artifact with package, catalog and actual CI provenance. Publication to the `mods` release follows review of that artifact using the `linkzenic` account. Package hashes are calculated after signing.
+`public/android-mod-key.hex` is our Android verification key; its private counterpart exists only in the repository's `ANDROID_MOD_SIGNING_KEY` Actions secret. `public/upstream-mod-key.hex` authenticates the original catalog/packages. Upstream's private key is neither needed nor replaced. A key rotation requires an explicit trusted-key update.
 
-This first release packages the already built and hardware-tested candidate under `candidates/`. Automatic source-to-Android compilation is a follow-up; publishing a candidate does not rebuild it. Build provenance: Unbound base `608ebc7b89d985484d43fb2b344f9f072aaaeb16`, local Android preview SDK, NDK 26.0.10792818, arm64-v8a, minimum API 24. The runtime imports are compatible with preview APK31 and APK32.
+Only `main` in `linkzenic/Unbound-Android-Mods`, running under `linkzenic` or the scheduled Actions identity, can publish. Build jobs have read-only tokens and no signing secret. The publisher executes only committed trusted tooling, never submitted source or scripts. Its token can update this repository's existing `mods` release; the workflow does not create releases or alter release notes.
 
-The signing and binary-checking tools derive from the Unbound source at that base revision. The Android checker adds Android libraries/ABI/alignment checks and scans untyped undefined imports as well as function imports. Original mod authorship and publisher provenance are recorded separately.
+## Maintenance
+
+- Workflow summaries and `android-publish-report` identify successful updates and mods needing attention. Per-mod compiler/analyzer logs are in the `android-build-*` artifacts. These diagnostics may expire; published SDKs, catalogs and packages are release assets and do not expire with Actions artifacts.
+- Failed mods retry at the next scheduled check. **Rebuild unchanged mods** forces a complete rebuild.
+- A missing SDK, invalid signature, checksum mismatch, upstream catalog rollback or unexpected publishing destination stops publication. A missing catalog is never treated as an empty store.
+- Trusted SDK tooling is vendored under `sdk/`; `sdk/PROVENANCE.json` identifies its source revision. Changes to tooling automatically invalidate existing build fingerprints.
+- Tests: `python -m pip install -r requirements.txt` then `python -m unittest discover -s tests -v`.
+
+The initial Turbo build was tested on an Odin 3 Portal. This is not a claim that every automatically compiled mod has been tested in-game. Original source provenance for that pilot is retained in `turbo-source.json`.
