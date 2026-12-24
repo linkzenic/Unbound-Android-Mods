@@ -33,3 +33,9 @@ Only `main` in `linkzenic/Unbound-Android-Mods`, running under `linkzenic` or th
 - Tests: `python -m pip install -r requirements.txt` then `python -m unittest discover -s tests -v`.
 
 The initial Turbo build was tested on an Odin 3 Portal. This is not a claim that every automatically compiled mod has been tested in-game. Original source provenance for that pilot is retained in `turbo-source.json`.
+
+## Testing an app update before release
+
+A manual run can specify **sdk_candidate_run**, the successful Mobile builds run ID in `linkzenic/Unbound-Ports`. The discovery job verifies the APK/SDK checksums, privacy reports, exact host source and matching host library. It distributes only the verified SDK to read-only build jobs. Candidate runs never reach the signing/publishing job, and the publisher independently refuses unreleased candidate SDKs. After an approved app/SDK release, normal polling rebuilds against the versioned release asset and publishes passing mods.
+
+Our Android SDK tooling supplies the API-24 C11 clock compatibility needed by portable mods. It also preserves the sole legacy `modapi: 2` metadata addition when it matches the authenticated original package; every other manifest difference remains an error.

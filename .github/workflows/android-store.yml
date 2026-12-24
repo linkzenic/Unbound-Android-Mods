@@ -4,6 +4,10 @@ on:
     - cron: '17 */6 * * *'
   workflow_dispatch:
     inputs:
+      sdk_candidate_run:
+        description: Validate against an unreleased port build run; never publishes
+        type: string
+        default: ''
       rebuild_all:
         description: Rebuild unchanged mods against the current Android SDK
         type: boolean
@@ -15,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   discover:
-    if: github.repository == 'linkzenic/Unbound-Android-Mods' && github.ref == 'refs/heads/main' && (github.actor == 'linkzenic' || github.actor == 'github-actions[bot]')
+    if: github.repository == 'linkzenic/Unbound-Android-Mods' && (github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.sdk_candidate_run != '')) && (github.actor == 'linkzenic' || github.actor == 'github-actions[bot]')
     runs-on: ubuntu-22.04
     outputs:
       matrix: ${{ steps.discover.outputs.matrix }}
@@ -36,9 +40,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           FORCE: ${{ inputs.rebuild_all }}
+          CANDIDATE: ${{ inputs.sdk_candidate_run }}
         run: |
           args=()
           if [ "$FORCE" = true ]; then args+=(--force); fi
+          if [ -n "$CANDIDATE" ]; then args+=(--candidate-run "$CANDIDATE"); fi
           python tools/pipeline.py discover --output work/discovery "${args[@]}"
       - uses: actions/upload-artifact@v4
         with:
@@ -102,7 +108,7 @@ jobs:
           if-no-files-found: error
   publish:
     needs: [discover, build]
-    if: ${{ !cancelled() && needs.discover.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    if: ${{ !cancelled() && inputs.sdk_candidate_run == '' && needs.discover.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: ubuntu-22.04
     permissions:
       contents: write

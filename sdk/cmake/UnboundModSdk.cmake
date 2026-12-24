@@ -67,6 +67,8 @@ if(NOT TARGET unbound_mod_sdk)
         set_target_properties(unbound_android_host PROPERTIES IMPORTED_LOCATION "${UNBOUND_ANDROID_HOST_LIBRARY}")
         target_link_libraries(unbound_mod_sdk INTERFACE unbound_android_host)
         target_link_options(unbound_mod_sdk INTERFACE "LINKER:-z,max-page-size=16384")
+        target_compile_options(unbound_mod_sdk INTERFACE
+            "-include" "${UNBOUND_MOD_SDK_DIRECTORY}/include/compat/android_time.h")
     elseif(WIN32)
         # soh.lib also forwards libultraship symbols, which live in libultraship.dll.
         target_link_libraries(unbound_mod_sdk INTERFACE "${UNBOUND_IMPORT_LIBRARY}")

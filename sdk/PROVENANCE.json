@@ -2,5 +2,8 @@
   "repository": "skijer/Shipwright",
   "commit": "94fd2e3e09212cde2e7be54c7cf6b942de26fb2d",
   "directory": "mod-sdk",
-  "note": "Trusted declarative build tools; submitted CMake and scripts are never executed."
+  "note": "Trusted declarative build tools; submitted CMake and scripts are never executed.",
+  "local_adaptations": [
+    "Android API 24 C11 timespec_get compatibility wrapper, using CLOCK_REALTIME"
+  ]
 }

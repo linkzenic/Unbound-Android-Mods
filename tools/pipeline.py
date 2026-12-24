@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -133,6 +134,33 @@ def resolve_host():
     raise ValueError('No versioned Android SDK available from Unbound-Ports')
 
 
+def resolve_candidate(run_id, output):
+    require(re.fullmatch(r'[1-9][0-9]*', run_id), 'Candidate run must be a numeric ID')
+    run = api(f'repos/{PORT}/actions/runs/{run_id}')
+    require(run['name'] == 'Mobile builds' and run['path'] == '.github/workflows/mobile-builds.yml'
+            and run['head_repository']['full_name'] == PORT and run['status'] == 'completed'
+            and run['conclusion'] == 'success' and HEX40.fullmatch(run['head_sha']),
+            'Candidate must be a successful matching port build')
+    with tempfile.TemporaryDirectory(dir=output) as directory:
+        folder = Path(directory)
+        subprocess.run(['gh', 'run', 'download', run_id, '--repo', PORT, '--name', 'Unbound-Android',
+                        '--dir', str(folder)], check=True)
+        sdk = folder / 'Unbound-Android-ModSdk.zip'
+        apk = folder / 'Unbound-Android.apk'
+        for path in (sdk, apk):
+            require(path.with_name(path.name + '.sha256').read_text().split() == [digest(path.read_bytes()), path.name],
+                    'Candidate checksum mismatch')
+        for name in ('privacy-android.json', 'privacy-android-sdk.json'):
+            require(read_json(folder / name)['passed'] is True, 'Candidate privacy check failed')
+        host = {'candidate_run': run_id, 'commit': run['head_sha'], 'sha256': digest(sdk.read_bytes())}
+        verify_sdk(sdk.read_bytes(), host)
+        with zipfile.ZipFile(sdk) as sdk_zip, zipfile.ZipFile(apk) as apk_zip:
+            require(sdk_zip.read('libsoh.so') == apk_zip.read('lib/arm64-v8a/libsoh.so'),
+                    'Candidate SDK does not match its APK')
+        (output / 'candidate-sdk.zip').write_bytes(sdk.read_bytes())
+    return host
+
+
 def fingerprint(entry, host):
     return digest(canonical({'repository': entry['repository'], 'commit': entry['commit'],
                              'source_hash': entry['build']['source_hash'], 'host': host['sha256'],
@@ -168,12 +196,13 @@ def make_plan(upstream, current, host, force=False):
             'tooling_hash': tooling_hash()}
 
 
-def discover(output, force=False):
+def discover(output, force=False, candidate_run=None):
     output.mkdir(parents=True, exist_ok=True)
     envelope = download(UPSTREAM_STORE + 'catalog.json?check=' + str(time.time_ns()))
     upstream = catalog(envelope, True)
     current = current_catalog()
-    plan = make_plan(upstream, current, resolve_host(), force)
+    host = resolve_candidate(candidate_run, output) if candidate_run else resolve_host()
+    plan = make_plan(upstream, current, host, force)
     (output / 'upstream.json').write_bytes(envelope)
     write_json(output / 'plan.json', plan)
     count = min(6, len(plan['jobs']))
@@ -200,7 +229,7 @@ def fetch_sources(job, workspace, log):
         run(['git', 'init', folder], log)
         run(['git', '-C', folder, 'remote', 'add', 'origin', 'https://github.com/' + entry['repository'] + '.git'], log)
         run(['git', '-C', folder, '-c', 'protocol.version=2', 'fetch', '--depth=1', '--filter=blob:none', 'origin', entry['commit']], log)
-    run(['git', '-C', folder, 'sparse-checkout', 'set', '--no-cone', '/' + job['directory'] + '/'], log)
+    run(['git', '-C', folder, 'sparse-checkout', 'set', '--no-cone', '/' + job['directory'] + '/' + job['id'] + '/'], log)
     run(['git', '-C', folder, '-c', 'core.hooksPath=/dev/null', 'checkout', '--detach', entry['commit']], log)
     source = folder / job['directory'] / job['id']
     require(source.is_dir() and not source.is_symlink(), 'Published mod source is missing')
@@ -227,6 +256,26 @@ def original_package(entry, output):
     statement = mod_signature.verify_package(output, public_key(True))
     require(statement['repository'] == entry['repository'] and statement['commit'] == entry['commit'], 'Upstream package provenance mismatch')
     return mod_signature.read_package_files(output)
+
+
+def preserve_legacy_metadata(package, original):
+    files = mod_signature.read_package_files(package)
+    actual = json.loads(files['manifest.json'])
+    expected = json.loads(original['manifest.json'])
+    candidate_base = {k: v for k, v in actual.items() if k != 'binaries'}
+    approved_base = {k: v for k, v in expected.items() if k != 'binaries'}
+    if candidate_base == approved_base:
+        return
+    require('modapi' not in candidate_base and approved_base.get('modapi') == 2
+            and {**candidate_base, 'modapi': 2} == approved_base,
+            'Manifest differences are not the approved legacy modapi metadata')
+    actual['modapi'] = 2
+    files['manifest.json'] = json.dumps(actual, indent=2).encode()
+    temporary = package.with_suffix('.partial')
+    with zipfile.ZipFile(temporary, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, data in files.items():
+            archive.writestr(name, data)
+    temporary.replace(package)
 
 
 def validate_candidate(package, original):
@@ -279,13 +328,14 @@ def analyzer_exclusions(staging):
     return cppcheck, semgrep
 
 
-def build(plan, batch, count, workspace, headers, ndk):
+def build(plan, batch, count, workspace, headers, ndk, candidate_sdk=None):
     require(plan['tooling_hash'] == tooling_hash(), 'Build tools differ from discovery')
     workspace.mkdir(parents=True, exist_ok=True)
     out = workspace / 'out'
     out.mkdir(exist_ok=True)
     host = workspace / 'host'
-    verify_sdk(download(plan['host']['url']), plan['host'], host)
+    sdk_data = Path(candidate_sdk).read_bytes() if plan['host'].get('candidate_run') else download(plan['host']['url'])
+    verify_sdk(sdk_data, plan['host'], host)
     require(subprocess.check_output(['git', '-C', headers, 'rev-parse', 'HEAD'], text=True).strip() == plan['host']['commit'], 'Headers do not match host')
     results = []
     unwind = workspace / 'unwind'
@@ -327,6 +377,7 @@ def build(plan, batch, count, workspace, headers, ndk):
                 run(semgrep_command(staging, semgrep_excludes), log)
                 run(['cmake', '--build', build_dir, '--parallel', '2'], log)
                 shutil.copy2(build_dir / 'packages/Release' / (name + '.o2r'), out / (name + '.o2r'))
+            preserve_legacy_metadata(out / (name + '.o2r'), original)
             validate_candidate(out / (name + '.o2r'), original)
             result['success'] = True
             print(f'{name}: Android checks passed', flush=True)
@@ -382,6 +433,7 @@ def assert_publisher():
 
 
 def publish(plan, upstream_envelope, candidates, output):
+    require(not plan['host'].get('candidate_run'), 'Unreleased candidate SDKs cannot publish catalog packages')
     release = assert_publisher()
     upstream = catalog(upstream_envelope, True)
     current = current_catalog()
@@ -465,6 +517,7 @@ def main():
     discovery = commands.add_parser('discover')
     discovery.add_argument('--output', type=Path, default=ROOT / 'work/discovery')
     discovery.add_argument('--force', action='store_true')
+    discovery.add_argument('--candidate-run')
     builder = commands.add_parser('build')
     builder.add_argument('--plan', type=Path, required=True)
     builder.add_argument('--batch', type=int, required=True)
@@ -479,10 +532,10 @@ def main():
     publisher.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     if args.command == 'discover':
-        discover(args.output, args.force)
+        discover(args.output, args.force, args.candidate_run)
     elif args.command == 'build':
         require(0 <= args.batch < args.count <= 6, 'Invalid batch')
-        build(read_json(args.plan), args.batch, args.count, args.workspace.resolve(), args.headers.resolve(), args.ndk.resolve())
+        build(read_json(args.plan), args.batch, args.count, args.workspace.resolve(), args.headers.resolve(), args.ndk.resolve(), args.plan.parent / 'candidate-sdk.zip')
     else:
         publish(read_json(args.plan), args.upstream.read_bytes(), args.candidates, args.output)
 
