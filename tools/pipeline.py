@@ -252,6 +252,13 @@ def validate_candidate(package, original):
 
 
 
+
+def semgrep_command(staging, exclusions=(), config='p/c'):
+    # Source staging is deliberately Git-ignored; it must still be analyzed.
+    return ['semgrep', 'scan', '--config', str(config), '--severity', 'ERROR', '--error',
+            '--metrics', 'off', '--no-git-ignore', *exclusions, str(staging)]
+
+
 def analyzer_exclusions(staging):
     """Apply upstream's declared third-party-library policy to extra analyzers.
 
@@ -317,8 +324,7 @@ def build(plan, batch, count, workspace, headers, ndk):
                 # Match the original signing policy for declared third-party libraries.
                 cppcheck_excludes, semgrep_excludes = analyzer_exclusions(staging)
                 run(['cppcheck', '--error-exitcode=1', '--quiet', *cppcheck_excludes, staging], log)
-                run(['semgrep', 'scan', '--config', 'p/c', '--severity', 'ERROR', '--error',
-                     '--metrics', 'off', *semgrep_excludes, staging], log)
+                run(semgrep_command(staging, semgrep_excludes), log)
                 run(['cmake', '--build', build_dir, '--parallel', '2'], log)
                 shutil.copy2(build_dir / 'packages/Release' / (name + '.o2r'), out / (name + '.o2r'))
             validate_candidate(out / (name + '.o2r'), original)
