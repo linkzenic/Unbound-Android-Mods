@@ -36,6 +36,6 @@ The initial Turbo build was tested on an Odin 3 Portal. This is not a claim that
 
 ## Testing an app update before release
 
-A manual run can specify **sdk_candidate_run**, the successful Mobile builds run ID in `linkzenic/Unbound-Ports`. The discovery job verifies the APK/SDK checksums, privacy reports, exact host source and matching host library. It distributes only the verified SDK to read-only build jobs. Candidate runs never reach the signing/publishing job, and the publisher independently refuses unreleased candidate SDKs. After an approved app/SDK release, normal polling rebuilds against the versioned release asset and publishes passing mods.
+The app repository's **Mobile builds** workflow can validate an unreleased APK/SDK by setting **sdk_validation_run** to a successful app build run ID. Its read-only jobs check out this repository's pinned build tooling, verify the APK/SDK checksums and exact matching host, and compile the catalog without signing or publishing. This runs where the app artifact lives, so no cross-repository artifact token or extra secret is needed. The publisher independently refuses unreleased candidate SDKs. After an approved app/SDK release, normal catalog polling consumes the versioned release asset and publishes passing mods.
 
 Our Android SDK tooling supplies the API-24 C11 clock compatibility needed by portable mods. It also preserves the sole legacy `modapi: 2` metadata addition when it matches the authenticated original package; every other manifest difference remains an error.
