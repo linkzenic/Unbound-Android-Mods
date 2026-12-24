@@ -363,11 +363,14 @@ def reconcile(upstream, current, successful):
 def assert_publisher():
     require(os.environ.get('GITHUB_REPOSITORY') == REPO and os.environ.get('GITHUB_REF') == 'refs/heads/main', 'Unexpected publishing repository/ref')
     require(os.environ.get('GITHUB_ACTOR') in ('linkzenic', 'github-actions[bot]'), 'Unexpected publishing actor')
-    owner = api(f'repos/{REPO}')
-    require(owner['owner']['login'] == 'linkzenic' and owner['name'] == 'Unbound-Android-Mods', 'Wrong destination')
-    # GITHUB_TOKEN is a repo-scoped installation credential, not a human account.
+    # The workflow supplies its repository-scoped installation credential.
     require(os.environ.get('GH_TOKEN'), 'Missing repository-scoped publishing token')
     release = api(f'repos/{REPO}/releases/tags/mods')
+    # The canonical URLs also catch repository transfers/redirects. One request
+    # verifies owner, repository and release before each write without doubling
+    # API usage for a large catalog update.
+    require(release.get('url', '').startswith(f'https://api.github.com/repos/{REPO}/releases/')
+            and release.get('html_url') == f'https://github.com/{REPO}/releases/tag/mods', 'Wrong publishing destination')
     require(release['tag_name'] == 'mods' and not release['draft'], 'Unexpected catalog release')
     return release
 

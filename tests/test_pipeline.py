@@ -191,6 +191,19 @@ class PipelineTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 p.assert_publisher()
 
+    def test_publisher_checks_canonical_destination_before_each_write(self):
+        environment = {'GITHUB_REPOSITORY': p.REPO, 'GITHUB_REF': 'refs/heads/main',
+                       'GITHUB_ACTOR': 'linkzenic', 'GH_TOKEN': 'test-credential'}
+        release = {'tag_name': 'mods', 'draft': False,
+                   'url': 'https://api.github.com/repos/' + p.REPO + '/releases/123',
+                   'html_url': 'https://github.com/' + p.REPO + '/releases/tag/mods'}
+        with patch.dict(os.environ, environment), patch.object(p, 'api', return_value=release) as request:
+            self.assertEqual(p.assert_publisher(), release)
+            self.assertEqual(request.call_count, 1)
+            with patch.object(p, 'api', return_value={**release, 'url': 'https://api.github.com/repos/other/repo/releases/123'}):
+                with self.assertRaisesRegex(ValueError, 'destination'):
+                    p.assert_publisher()
+
     def test_publisher_rejects_forged_plan_before_loading_key(self):
         plan = self.plan()
         plan['jobs'][0]['entry']['commit'] = 'f' * 40
