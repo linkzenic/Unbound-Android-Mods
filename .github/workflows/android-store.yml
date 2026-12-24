@@ -102,7 +102,7 @@ jobs:
           if-no-files-found: error
   publish:
     needs: [discover, build]
-    if: always() && needs.discover.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped')
+    if: ${{ !cancelled() && needs.discover.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: ubuntu-22.04
     permissions:
       contents: write
