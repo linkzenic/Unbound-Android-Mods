@@ -60,6 +60,14 @@ class PipelineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.plan()
 
+    def test_account_resource_name_policy(self):
+        original = self.upstream['mods']
+        for name in ('codex_mod', 'chatgpt_skin', 'openai_demo'):
+            self.upstream['mods'] = {name: self.entry}
+            with self.assertRaisesRegex(ValueError, 'resource name'):
+                self.plan()
+        self.upstream['mods'] = original
+
     def test_unlisted_mods_not_built(self):
         self.entry['listed'] = False
         self.assertEqual(self.plan()['jobs'], [])

@@ -30,6 +30,7 @@ UPSTREAM_STORE = f'https://github.com/{UPSTREAM}/releases/download/mods/'
 HEX40 = re.compile(r'[0-9a-f]{40}')
 MOD_ID = re.compile(r'[a-z0-9_-]{1,64}')
 SDK_FILES = {'libsoh.so', 'android-host.json'}
+FORBIDDEN_RESOURCE_NAMES = ('codex', 'chatgpt', 'openai')
 
 
 def require(condition, message):
@@ -149,6 +150,7 @@ def make_plan(upstream, current, host, force=False):
     jobs = []
     for name, entry in sorted(upstream['mods'].items()):
         require(MOD_ID.fullmatch(name), 'Invalid mod ID')
+        require(not any(word in name.lower() for word in FORBIDDEN_RESOURCE_NAMES), 'Mod ID cannot be used as an account-visible resource name')
         if not entry.get('listed', True):
             continue
         require(re.fullmatch(r'[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}', entry['repository']), 'Invalid source repository')
@@ -395,6 +397,7 @@ def publish(plan, upstream_envelope, candidates, output):
                                   'fingerprint': job['fingerprint'], 'source_repository': entry['repository'],
                                   'source_commit': entry['commit'], 'host_commit': plan['host']['commit'],
                                   'sdk_release': plan['host']['release'], 'workflow_run': fields['workflow_run']}
+        require(not any(word in filename.lower() for word in FORBIDDEN_RESOURCE_NAMES), 'Disallowed package resource name')
         require(filename not in assets, 'Refusing to replace immutable package')
         uploads.append(signed)
         successful[name] = entry
