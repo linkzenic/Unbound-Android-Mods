@@ -32,10 +32,10 @@ Only `main` in `linkzenic/Unbound-Android-Mods`, running under `linkzenic` or th
 
 Players do not need this download. Unbound installs mods through NEI Store; our automation uses the SDK when compiling their Android versions.
 
-Developers working on the Android port can download the host library matching **Unbound v0.13.14-beta.7**:
+Developers working on the Android port can download the host library matching **Unbound v0.13.15-beta.8**:
 
-- [Android ARM64 mod SDK](https://github.com/linkzenic/Unbound-Android-Mods/releases/download/mods/Unbound-v0.13.14-beta.7-Android-ModSdk.zip)
-- [SDK SHA-256 checksum](https://github.com/linkzenic/Unbound-Android-Mods/releases/download/mods/Unbound-v0.13.14-beta.7-Android-ModSdk.zip.sha256)
+- [Android ARM64 mod SDK](https://github.com/linkzenic/Unbound-Android-Mods/releases/download/mods/Unbound-v0.13.15-beta.8-Android-ModSdk.zip)
+- [SDK SHA-256 checksum](https://github.com/linkzenic/Unbound-Android-Mods/releases/download/mods/Unbound-v0.13.15-beta.8-Android-ModSdk.zip.sha256)
 
 These are permanent developer downloads, separate from the player-facing app releases. Each SDK identifies its exact app source commit. The corresponding app is available from [Unbound releases](https://github.com/linkzenic/Unbound-Ports/releases).
 
