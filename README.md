@@ -16,6 +16,8 @@ The upstream maintainer does not download an SDK or change settings for this pro
 
 **Banjo Mask** uses a local [partial-load patch](tools/banjo_mask/partial-load.patch) for upstream revision `e3f9934`. After verifying the signed source tree, the builder patches only the staged copy and checks the resulting file hash before running a native retry test. The test simulates each model failing and the bone allocation failing, then checks recovery and reuse. A changed revision or source hash holds Banjo for review and keeps the last working package available. Check whether upstream has fixed the loader before updating the pins or retiring the patch.
 
+**Wolf Link** uses an [audio bank patch](tools/wolf_link/audio-load.patch) for upstream revision `279f6a8`. The mixer stays silent until the entire bank is ready. A failed load frees the partial bank. The build checks the upstream and patched trees before running the [ROM-free regression](tools/wolf_link/audio.c) on the staged loader and mixer entry. Review any source revision change before rebuilding.
+
 Compilation and static/binary checks are automated. They do not prove gameplay correctness. Android-specific compatibility fixes and gameplay testing remain our responsibility.
 
 ## Downloads and trust

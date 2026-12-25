@@ -1,0 +1,83 @@
+--- a/mod-sdk/mods/wolf_link/wolf_audio_data.c
++++ b/mod-sdk/mods/wolf_link/wolf_audio_data.c
+@@ -1,4 +1,5 @@
+ #include "wolf_audio.h"
+-
++
++#include <stdatomic.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -242,19 +243,40 @@
+     return true;
+ }
+-
++
+-// Assumes the blob outlives the bank: sequences and PCM point into it.
++// Only the game thread loads the bank. Once published it lives as long as the model blob.
++static atomic_bool sBankReady = false;
++
++bool WolfAudio_IsReady(void) {
++    return atomic_load_explicit(&sBankReady, memory_order_acquire);
++}
++
++static void DiscardPartialBank(void) {
++    free(gSounds);
++    free(gWolfAudio.envelope);
++    free(gWolfAudio.oscillators);
++    free(gWolfAudio.waves);
++    free(gWolfAudio.instruments);
++    free(gWolfAudio.regions);
++    gSounds = NULL;
++    gSoundCount = 0;
++    memset(&gWolfAudio, 0, sizeof(gWolfAudio));
++}
++
+ bool WolfAudio_Load(const u8* blob, u32 section, u32 blobSize) {
+-    if (section > blobSize || blobSize - section < WOLF_BLOB_AUDIO_HEADER_SIZE) {
++    if (WolfAudio_IsReady()) {
++        return true;
++    }
++    if (blob == NULL || section > blobSize || blobSize - section < WOLF_BLOB_AUDIO_HEADER_SIZE) {
+         return false;
+     }
+     BlobView view = { blob + section, blobSize - section };
+-    memset(&gWolfAudio, 0, sizeof(gWolfAudio));
+-    bool isLoaded = LoadSounds(view) && LoadSequences(view) && LoadEnvelope(view) && LoadOscillators(view) &&
+-                    LoadWaves(view) && LoadInstruments(view);
+-    if (!isLoaded) {
+-        gSoundCount = 0;
+-    }
+-    return isLoaded;
++    if (!LoadSequences(view) || !LoadEnvelope(view) || !LoadOscillators(view) ||
++        !LoadWaves(view) || !LoadInstruments(view) || !LoadSounds(view)) {
++        DiscardPartialBank();
++        return false;
++    }
++    atomic_store_explicit(&sBankReady, true, memory_order_release);
++    return true;
+ }
+-
++
+ const WolfInstrument* WolfAudio_FindInstrument(u16 bank, u16 program) {
+--- a/mod-sdk/mods/wolf_link/wolf_audio.h
++++ b/mod-sdk/mods/wolf_link/wolf_audio.h
+@@ -310,6 +310,7 @@
+ extern WolfVoice gWolfVoices[WOLF_VOICES];
+-
++
+ // wolf_audio_data.c
++bool WolfAudio_IsReady(void);
+ bool WolfAudio_Load(const u8* blob, u32 section, u32 blobSize);
+ const WolfInstrument* WolfAudio_FindInstrument(u16 bank, u16 program);
+ u32 WolfAudio_NextRandom(void);
+--- a/mod-sdk/mods/wolf_link/wolf_audio.c
++++ b/mod-sdk/mods/wolf_link/wolf_audio.c
+@@ -445,7 +445,7 @@
+ // The host calls this on its audio thread right after OoT's synthesis: interleaved stereo at 32 kHz. TP's sequencer
+ // and DSP run per 80-sample subframe, so a subframe rendered past the end of one call finishes the next.
+ void MixWolfVoice(int16_t* samples, uint32_t frameCount) {
+-    if (gSounds == NULL) {
++    if (!WolfAudio_IsReady() || gSoundCount == 0) {
+         return;
+     }
+     WolfOot_ReadLiveState();

@@ -348,6 +348,18 @@ BANJO_SOURCE_HASH = (
 )
 
 
+WOLF_FIX = ROOT / 'tools/wolf_link'
+WOLF_COMMIT = '279f6a83b813d64d4fb97e984fe0d6e26fad8612'
+WOLF_SOURCE_HASH = (
+    'eff23a32461490729c526dea37dfac94c4becccc450b6934cb30b0c9ebc1febe'
+    '7f9539f202d5b2ee99a5bcb99d056ab346f9e7be1aecb3d711341593ca964f87'
+)
+WOLF_PATCHED_HASH = (
+    'a71c46a5cd2ac1199cc02aab740b076532661f2e085d3635ebac1e62eac55bc7'
+    'bf0597c97ca7115f6ee157ef6ac5fcf773b140f0574c9a0f152500a1d9589aec'
+)
+
+
 def check_banjo_revision(job):
     entry = job['entry']
     require(entry['repository'] == UPSTREAM and job['directory'] == 'mod-sdk/mods'
@@ -376,6 +388,32 @@ def run_banjo_regression(body, log):
             run([exe, failure], log, timeout=10)
 
 
+def check_wolf_revision(job):
+    entry = job['entry']
+    require(entry['repository'] == UPSTREAM and job['directory'] == 'mod-sdk/mods'
+            and entry['commit'] == WOLF_COMMIT and entry['build']['source_hash'] == WOLF_SOURCE_HASH,
+            'Wolf Link source changed: review the audio patch before rebuilding')
+
+
+def prepare_wolf(staging, log):
+    run(['patch', '-s', '-f', '-F', '0', '-p4', '-i', WOLF_FIX / 'audio-load.patch'], log, cwd=staging)
+    # The test compiles the actual bank parser. Verify its entire include tree first.
+    files = {p.relative_to(staging).as_posix(): p.read_bytes() for p in staging.rglob('*') if p.is_file()}
+    require(mod_signature.content_hash(files) == WOLF_PATCHED_HASH, 'Unexpected patched Wolf Link sources')
+    run_wolf_regression(staging, log)
+
+
+def run_wolf_regression(staging, log):
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        mix = (staging / 'wolf_audio.c').read_text()
+        start = mix.index('void MixWolfVoice(')
+        (root / 'mixer.inc').write_text(mix[start:mix.index('\n}', start) + 2] + '\n')
+        exe = root / 'audio'
+        run(['cc', '-std=c11', '-I', root, '-I', staging, WOLF_FIX / 'audio.c', '-o', exe], log)
+        run([exe], log, timeout=10)
+
+
 def build(plan, batch, count, workspace, headers, ndk, candidate_sdk=None):
     require(plan['tooling_hash'] == tooling_hash(), 'Build tools differ from discovery')
     workspace.mkdir(parents=True, exist_ok=True)
@@ -399,12 +437,16 @@ def build(plan, batch, count, workspace, headers, ndk, candidate_sdk=None):
         try:
             if name == 'banjo_mask':
                 check_banjo_revision(job)
+            elif name == 'wolf_link':
+                check_wolf_revision(job)
             source = fetch_sources(job, workspace, log)
             # Only this mod is visible to the trusted declarative CMake project.
             staging.parent.mkdir(parents=True, exist_ok=True)
             shutil.copytree(source, staging)
             if name == 'banjo_mask':
                 prepare_banjo(staging, log)
+            elif name == 'wolf_link':
+                prepare_wolf(staging, log)
             run([sys.executable, ROOT / 'sdk/tools/scan_mod_sources.py', '--mods-directory', staging.parent,
                  '--submitted-root', staging.parent], log)
             original = original_package(job['entry'], workspace / 'original' / (name + '.o2r'))
@@ -518,6 +560,8 @@ def publish(plan, upstream_envelope, candidates, output):
         require(not package.is_symlink(), 'Symlink candidate')
         if name == 'banjo_mask':
             check_banjo_revision(job)
+        elif name == 'wolf_link':
+            check_wolf_revision(job)
         original = original_package(job['entry'], output / 'original' / (name + '.o2r'))
         validate_candidate(package, original)
         # Per-build immutable filenames make interrupted uploads harmless; the
