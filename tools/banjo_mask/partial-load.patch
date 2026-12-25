@@ -1,0 +1,41 @@
+--- a/mod-sdk/mods/banjo_mask/banjo_body.c
++++ b/mod-sdk/mods/banjo_mask/banjo_body.c
+@@ -89,20 +89,30 @@
+ bool BanjoBody_Load(void) {
+     uint16_t boneCount = 0;
+-
++
+-    if (sModels[0].data != NULL) {
++    // Only the bone buffer proves that every model finished loading.
++    if (sBones != NULL) {
+         return true;
+     }
+     if (BanjoRom_Get() == NULL) {
+         return false;
+     }
+-    for (int32_t index = 0; index < MODEL_COUNT; index++) {
+-        if (!BkModel_Load(&sModels[index], kModelIds[index])) {
+-            return false;
++    int32_t loaded = 0;
++    for (; loaded < MODEL_COUNT; loaded++) {
++        if (!BkModel_Load(&sModels[loaded], kModelIds[loaded])) {
++            goto cleanup;
+         }
+-        boneCount = (sModels[index].boneCount > boneCount) ? sModels[index].boneCount : boneCount;
++        boneCount = (sModels[loaded].boneCount > boneCount) ? sModels[loaded].boneCount : boneCount;
+     }
+     sBones = calloc(boneCount + 1, sizeof(BkMatrix));
+-    return sBones != NULL;
++    if (sBones != NULL) {
++        return true;
++    }
++
++cleanup:
++    while (loaded > 0) {
++        BkModel_Free(&sModels[--loaded]);
++    }
++    return false;
+ }
+-
++
+ static const BkAnimation* GetClip(uint16_t id) {

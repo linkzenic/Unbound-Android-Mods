@@ -14,6 +14,8 @@ The **Android mod store** workflow checks the signed upstream catalog every six 
 
 The upstream maintainer does not download an SDK or change settings for this process. A mod requiring porting appears in our workflow report; its failed candidate is never published. Other successful mods can be published. An existing working Android version is retained until its replacement passes. Delisted/removed upstream mods are hidden, and mods missing required Android companions are hidden until those companions are available.
 
+**Banjo Mask** uses a local [partial-load patch](tools/banjo_mask/partial-load.patch) for upstream revision `e3f9934`. After verifying the signed source tree, the builder patches only the staged copy and checks the resulting file hash before running a native retry test. The test simulates each model failing and the bone allocation failing, then checks recovery and reuse. A changed revision or source hash holds Banjo for review and keeps the last working package available. Check whether upstream has fixed the loader before updating the pins or retiring the patch.
+
 Compilation and static/binary checks are automated. They do not prove gameplay correctness. Android-specific compatibility fixes and gameplay testing remain our responsibility.
 
 ## Downloads and trust

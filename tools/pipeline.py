@@ -339,6 +339,43 @@ def analyzer_exclusions(staging):
     return cppcheck, semgrep
 
 
+BANJO_FIX = ROOT / 'tools/banjo_mask'
+BANJO_PATCHED_SHA256 = '5918132ea7700c19844c382760c4e4d6ec6b70ea29d8d16ecf0680eb953d5759'
+BANJO_COMMIT = 'e3f99344f04d303d9fca0421070fe96ab9d5b3c0'
+BANJO_SOURCE_HASH = (
+    '5c4bc9652a5f5d39a0d3f3c53f3da1d7ed8e7aefdeb6592ccf995c1e726d632a'
+    '15ea409d1781d603df14f468e2ee6c142d679f2008f2d5ad685a40fc9acfad8a'
+)
+
+
+def check_banjo_revision(job):
+    entry = job['entry']
+    require(entry['repository'] == UPSTREAM and job['directory'] == 'mod-sdk/mods'
+            and entry['commit'] == BANJO_COMMIT and entry['build']['source_hash'] == BANJO_SOURCE_HASH,
+            'Banjo Mask source changed: review the partial-load patch before rebuilding')
+
+
+def prepare_banjo(staging, log):
+    run(['patch', '-s', '-f', '-F', '0', '-i', BANJO_FIX / 'partial-load.patch', 'banjo_body.c'],
+        log, cwd=staging)
+    body = (staging / 'banjo_body.c').read_bytes()
+    # Only a byte-for-byte reviewed loader may enter the native regression harness.
+    require(digest(body) == BANJO_PATCHED_SHA256,
+            'Unexpected patched Banjo Mask loader')
+    run_banjo_regression(body, log)
+
+
+def run_banjo_regression(body, log):
+    start = body.index(b'bool BanjoBody_Load(void)')
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        (root / 'loader.inc').write_bytes(body[start:body.index(b'\n}', start) + 2] + b'\n')
+        exe = root / 'retry'
+        run(['cc', '-std=c11', '-I', root, BANJO_FIX / 'retry.c', '-o', exe], log)
+        for failure in ('1', '2', '-1'):
+            run([exe, failure], log, timeout=10)
+
+
 def build(plan, batch, count, workspace, headers, ndk, candidate_sdk=None):
     require(plan['tooling_hash'] == tooling_hash(), 'Build tools differ from discovery')
     workspace.mkdir(parents=True, exist_ok=True)
@@ -360,10 +397,14 @@ def build(plan, batch, count, workspace, headers, ndk, candidate_sdk=None):
         staging = workspace / 'submitted' / name
         build_dir = workspace / 'build' / name
         try:
+            if name == 'banjo_mask':
+                check_banjo_revision(job)
             source = fetch_sources(job, workspace, log)
             # Only this mod is visible to the trusted declarative CMake project.
             staging.parent.mkdir(parents=True, exist_ok=True)
             shutil.copytree(source, staging)
+            if name == 'banjo_mask':
+                prepare_banjo(staging, log)
             run([sys.executable, ROOT / 'sdk/tools/scan_mod_sources.py', '--mods-directory', staging.parent,
                  '--submitted-root', staging.parent], log)
             original = original_package(job['entry'], workspace / 'original' / (name + '.o2r'))
@@ -475,6 +516,8 @@ def publish(plan, upstream_envelope, candidates, output):
             report.append({'id': name, 'status': 'needs-attention', 'source_commit': job['entry']['commit']})
             continue
         require(not package.is_symlink(), 'Symlink candidate')
+        if name == 'banjo_mask':
+            check_banjo_revision(job)
         original = original_package(job['entry'], output / 'original' / (name + '.o2r'))
         validate_candidate(package, original)
         # Per-build immutable filenames make interrupted uploads harmless; the
